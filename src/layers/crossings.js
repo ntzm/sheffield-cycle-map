@@ -31,17 +31,16 @@ const KINDS = {
 };
 const KIND_KEYS = Object.keys(KINDS);
 
-// More specific titles for the catch-all "other" kind.
+// More specific titles for the catch-all "other" kind. Marked/unmarked comes
+// from crossing:markings only: crossing=marked/unmarked/uncontrolled are
+// deprecated and not passed through by the pipeline.
 function otherTitle(p) {
-  const values = [p.crossing, p.crossing_ref, p["crossing:markings"]];
+  const markings = p["crossing:markings"];
+  const values = [p.crossing, p.crossing_ref, markings];
   if (values.includes("zebra")) return "Zebra crossing";
-  if (p.crossing === "unmarked" || p["crossing:markings"] === "no") {
-    return "Unmarked crossing";
-  }
   if (p.crossing === "informal") return "Informal crossing";
-  if (p.crossing === "marked" || p.crossing === "uncontrolled") {
-    return "Marked crossing";
-  }
+  if (markings === "no") return "Unmarked crossing";
+  if (markings) return "Marked crossing";
   return KINDS.other.label;
 }
 

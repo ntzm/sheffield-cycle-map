@@ -448,11 +448,20 @@ def _is_driveable(tags):
     return not any(tags.get(k) == "no" for k in ("access", "vehicle", "motor_vehicle"))
 
 
+def _has_crossing_tags(tags):
+    """Any crossing=*, crossing:*=* or crossing_ref=* tag. Only presence is
+    checked: crossing=marked/unmarked/uncontrolled are deprecated (Proposal:
+    Highway crossing cleanup) and their values are too unreliable to say
+    anything about markings or signals, so read crossing:markings and
+    crossing:signals for those."""
+    return any(k == "crossing" or k == "crossing_ref" or k.startswith("crossing:")
+               for k in tags)
+
+
 def _is_crossing_node_tags(tags):
     """Node carries crossing-related tags worth keeping for the crossings layer."""
     return (tags.get("highway") in ("crossing", "traffic_signals")
-            or "crossing" in tags or "crossing_ref" in tags
-            or "crossing:continuous" in tags)
+            or _has_crossing_tags(tags))
 
 
 def _node_allows_bicycles(tags):
@@ -1399,7 +1408,7 @@ def _nearest_along(start, adjacency, targets, max_dist):
 
 def _is_crossing_way(tags):
     return ("crossing" in (tags.get("footway"), tags.get("cycleway"), tags.get("path"))
-            or "crossing" in tags or "crossing_ref" in tags)
+            or _has_crossing_tags(tags))
 
 
 def _is_zebra(tags):
@@ -1432,12 +1441,16 @@ def _give_way_faces(nid, loc, road_pos, give_ways_on, give_way_nodes):
 def _crossing_kind(tags, has_bicycle_signal, has_give_way):
     ref = tags.get("crossing_ref")
     crossing = tags.get("crossing")
+    # crossing:signals wins; the deprecated crossing=traffic_signals is only a
+    # fallback where it hasn't been migrated yet.
+    signals = tags.get("crossing:signals")
+    if signals is None and crossing == "traffic_signals":
+        signals = "yes"
     if ref == "toucan" or crossing == "toucan":
         return "toucan"
     if has_bicycle_signal:
         return "bicycle_signal"
-    if (crossing == "traffic_signals" or tags.get("crossing:signals") == "yes"
-            or ref in ("pelican", "puffin", "pegasus")):
+    if signals == "yes" or ref in ("pelican", "puffin", "pegasus"):
         return "pedestrian"
     if ref in ("parallel", "tiger"):
         return "parallel"
@@ -1535,7 +1548,8 @@ def process_crossings(collector, sheffield_polygon):
         # without bicycle=yes, unless tagged as pedestrian crossing signals.
         implied = (tags.get("highway") == "traffic_signals"
                    and nid in adjacency and nid not in road_nodes
-                   and tags.get("crossing", "no") == "no"
+                   and (tags.get("crossing") == "no"
+                        or not _has_crossing_tags(tags))
                    and tags.get("traffic_signals") != "pedestrian_crossing"
                    and tags.get("bicycle") != "no")
         if not (_is_bicycle_signal(tags) or implied):
@@ -1567,8 +1581,7 @@ def process_crossings(collector, sheffield_polygon):
         # A path that merely joins a road isn't a crossing: require crossing
         # tags, a crossing way, or bicycle signals controlling it.
         if not (signals or crossing_way or tags.get("highway") == "crossing"
-                or "crossing" in tags or "crossing_ref" in tags
-                or tags.get("crossing:continuous") == "yes"):
+                or _has_crossing_tags(tags)):
             continue
 
         props = {
@@ -1579,7 +1592,12 @@ def process_crossings(collector, sheffield_polygon):
             "osm_id": nid, "osm_type": "node",
             "last_updated": node["timestamp"] if node else None,
         }
-        for k in ("crossing", "crossing_ref", "crossing:markings"):
+        # Of crossing=*, only the values the cleanup keeps (plus the
+        # unambiguous zebra) are passed on; marked/unmarked/uncontrolled say
+        # nothing reliable about markings or signals.
+        if tags.get("crossing") in ("informal", "zebra"):
+            props["crossing"] = tags["crossing"]
+        for k in ("crossing_ref", "crossing:markings"):
             if tags.get(k):
                 props[k] = tags[k]
         if tags.get("crossing:island") == "yes" or tags.get("crossing") == "island":
